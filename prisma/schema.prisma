@@ -1,0 +1,235 @@
+// Prisma Schema for FoodCalc
+// Single-user ownership per row. Units/Conversions global.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===== Core Users & Sessions =====
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique @db.Citext
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  sessions    Session[]
+  ingredients Ingredient[]
+  recipes     Recipe[]
+  tags        Tag[]
+  calcRuns    CalcRun[]
+
+  @@map("users")
+}
+
+model Session {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  refreshToken String    @unique @map("refresh_token")
+  userAgent    String?   @map("user_agent")
+  ipAddress    String?   @map("ip_address") @db.Inet
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// ===== Units & Conversions (Global) =====
+model UnitGroup {
+  id   Int    @id @default(autoincrement())
+  code String @unique // mass, volume, count
+
+  // Relations
+  units Unit[]
+
+  @@map("unit_groups")
+}
+
+model Unit {
+  id      Int    @id @default(autoincrement())
+  code    String @unique // g, kg, ml, L, tsp, tbsp, cup, pc
+  name    String
+  groupId Int    @map("group_id")
+
+  // Relations
+  group                UnitGroup         @relation(fields: [groupId], references: [id])
+  conversionsFrom      UnitConversion[]  @relation("ConversionFrom")
+  conversionsTo        UnitConversion[]  @relation("ConversionTo")
+  ingredients          Ingredient[]
+  recipeItems          RecipeItem[]
+  calcRunItems         CalcRunItem[]
+
+  @@map("units")
+}
+
+model UnitConversion {
+  fromUnitId Int     @map("from_unit_id")
+  toUnitId   Int     @map("to_unit_id")
+  factor     Decimal @db.Decimal(18, 9)
+
+  // Relations
+  fromUnit Unit @relation("ConversionFrom", fields: [fromUnitId], references: [id])
+  toUnit   Unit @relation("ConversionTo", fields: [toUnitId], references: [id])
+
+  @@id([fromUnitId, toUnitId])
+  @@map("unit_conversions")
+}
+
+// ===== Ingredients (User-owned) =====
+model Ingredient {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  name          String
+  defaultUnitId Int?     @map("default_unit_id")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  user               User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  defaultUnit        Unit?                 @relation(fields: [defaultUnitId], references: [id])
+  nutrition          IngredientNutrition?
+  density            IngredientDensity?
+  recipeItems        RecipeItem[]
+  calcRunItems       CalcRunItem[]
+
+  @@unique([userId, name])
+  @@map("ingredients")
+}
+
+model IngredientNutrition {
+  ingredientId String  @id @map("ingredient_id") @db.Uuid
+  basis        String  // 'per_100g' | 'per_100ml' | 'per_unit'
+  energyKcal   Decimal? @map("energy_kcal") @db.Decimal(10, 2)
+  proteinG     Decimal? @map("protein_g") @db.Decimal(10, 3)
+  fatG         Decimal? @map("fat_g") @db.Decimal(10, 3)
+  carbsG       Decimal? @map("carbs_g") @db.Decimal(10, 3)
+  sugarG       Decimal? @map("sugar_g") @db.Decimal(10, 3)
+  fiberG       Decimal? @map("fiber_g") @db.Decimal(10, 3)
+  sodiumMg     Decimal? @map("sodium_mg") @db.Decimal(10, 2)
+
+  // Relations
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@map("ingredient_nutrition")
+}
+
+model IngredientDensity {
+  ingredientId  String  @id @map("ingredient_id") @db.Uuid
+  densityGPerMl Decimal @map("density_g_per_ml") @db.Decimal(12, 6)
+
+  // Relations
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@map("ingredient_density")
+}
+
+// ===== Recipes (User-owned) =====
+model Recipe {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  name          String
+  baseServings  Decimal  @map("base_servings") @db.Decimal(10, 3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items      RecipeItem[]
+  tags       RecipeTag[]
+  calcRuns   CalcRun[]
+
+  @@unique([userId, name])
+  @@map("recipes")
+}
+
+model RecipeItem {
+  recipeId     String  @map("recipe_id") @db.Uuid
+  ingredientId String  @map("ingredient_id") @db.Uuid
+  qty          Decimal @db.Decimal(14, 3)
+  unitId       Int     @map("unit_id")
+  sortOrder    Int?    @map("sort_order")
+  notes        String?
+
+  // Relations
+  recipe     Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  unit       Unit       @relation(fields: [unitId], references: [id])
+
+  @@id([recipeId, ingredientId])
+  @@map("recipe_items")
+}
+
+// ===== Optional Tagging =====
+model Tag {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  name   String
+
+  // Relations
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipes RecipeTag[]
+
+  @@unique([userId, name])
+  @@map("tags")
+}
+
+model RecipeTag {
+  recipeId String @map("recipe_id") @db.Uuid
+  tagId    String @map("tag_id") @db.Uuid
+
+  // Relations
+  recipe Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([recipeId, tagId])
+  @@map("recipe_tags")
+}
+
+// ===== Calculation Runs (History) =====
+model CalcRun {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  recipeId      String?  @map("recipe_id") @db.Uuid
+  targetMode    String   @map("target_mode") // 'servings' | 'batch'
+  targetValue   Decimal  @map("target_value") @db.Decimal(14, 3)
+  baseServings  Decimal  @map("base_servings") @db.Decimal(14, 3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // Relations
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipe Recipe?      @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+  items CalcRunItem[]
+
+  @@index([userId, recipeId, createdAt])
+  @@map("calc_runs")
+}
+
+model CalcRunItem {
+  calcRunId    String  @map("calc_run_id") @db.Uuid
+  ingredientId String  @map("ingredient_id") @db.Uuid
+  qtyOut       Decimal @map("qty_out") @db.Decimal(16, 3)
+  unitId       Int     @map("unit_id")
+  energyKcal   Decimal? @map("energy_kcal") @db.Decimal(16, 3)
+  proteinG     Decimal? @map("protein_g") @db.Decimal(16, 3)
+  fatG         Decimal? @map("fat_g") @db.Decimal(16, 3)
+  carbsG       Decimal? @map("carbs_g") @db.Decimal(16, 3)
+  sodiumMg     Decimal? @map("sodium_mg") @db.Decimal(16, 3)
+
+  // Relations
+  calcRun    CalcRun    @relation(fields: [calcRunId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  unit       Unit       @relation(fields: [unitId], references: [id])
+
+  @@id([calcRunId, ingredientId])
+  @@map("calc_run_items")
+}

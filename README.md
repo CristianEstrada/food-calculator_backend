@@ -2,6 +2,10 @@
 
 FoodCalc is a comprehensive recipe calculation and nutrition tracking API with AI-powered recipe generation and analysis capabilities. Built with TypeScript, Node.js, Express, and PostgreSQL.
 
+## Project status
+
+Backend prototype with TypeScript/Express services and a Prisma data model. This repository is not a C#/.NET application. No automated test script is currently defined in `package.json`; the documented build and lint commands are the available code checks. A production deployment also requires validation of authentication, user data isolation, database migrations, and external API configuration.
+
 ## Features
 
 - **User Authentication**: JWT-based authentication with refresh tokens
@@ -37,7 +41,7 @@ FoodCalc is a comprehensive recipe calculation and nutrition tracking API with A
 
 1. **Clone the repository**
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/CristianEstrada/food-calculator_backend.git
    cd food-calculator_backend
    ```
 
@@ -420,7 +424,7 @@ Logs are written to:
 1. Fork the repository
 2. Create a feature branch
 3. Make your changes
-4. Run tests and linting
+4. Run `npm run db:generate`, `npm run build`, and `npm run lint`; add regression tests for behavior changes
 5. Submit a pull request
 
 ## License
